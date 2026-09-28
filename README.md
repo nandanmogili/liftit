@@ -50,6 +50,7 @@ The core idea is deliberately simple: every valid workout counts as one, regardl
 - Maximum of three groups per user and twenty members per group
 - Shared weekly quota from 1–14 workouts
 - Weekly progress sorted from most workouts to least, with alphabetical tie-breaking
+- Past Weeks tab showing each recorded weekly quota, total group workouts, and how many current members reached the goal
 - Completed progress bars turn gold and display a checkmark
 - Click a group member to view their public profile, role, streak, and workout totals
 - Group owners can edit the group name, description, password, quota, and invite code
@@ -167,6 +168,7 @@ For a new Supabase project, open the Supabase SQL Editor and run these files in 
 10. `supabase/profile_settings.sql`
 11. `supabase/strength_tracking.sql`
 12. `supabase/group_capacity_and_strength_achievements.sql`
+13. `supabase/group_quota_history.sql`
 
 The first file creates the core tables, types, triggers, indexes, storage bucket, and baseline policies. The remaining files apply the production features added after the original schema and are intended to be run once on an existing Lift It project.
 

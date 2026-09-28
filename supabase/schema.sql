@@ -34,6 +34,15 @@ create table public.group_members (
   primary key (group_id, user_id)
 );
 
+create table public.group_weekly_quotas (
+  group_id uuid not null references public.groups(id) on delete cascade,
+  week_start date not null,
+  quota smallint not null check (quota between 1 and 14),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (group_id, week_start)
+);
+
 create table public.workouts (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references public.profiles(id) on delete cascade,
@@ -94,6 +103,7 @@ create table public.strength_achievements (
 
 create index workouts_user_date_idx on public.workouts(user_id, workout_date desc);
 create index group_members_user_idx on public.group_members(user_id);
+create index group_weekly_quotas_week_idx on public.group_weekly_quotas(group_id, week_start desc);
 create index weight_entries_user_date_idx on public.weight_entries(user_id, logged_on desc);
 create index strength_achievements_week_idx on public.strength_achievements(achieved_week desc, created_at desc);
 create unique index profiles_username_lower_unique on public.profiles(lower(username));
@@ -120,9 +130,30 @@ returns boolean language sql stable security definer set search_path = public as
   );
 $$;
 
+create function public.current_eastern_week_start()
+returns date language sql stable set search_path = public as $$
+  select date_trunc('week', now() at time zone 'America/New_York')::date;
+$$;
+
+create function public.capture_group_weekly_quota()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.group_weekly_quotas(group_id, week_start, quota, updated_at)
+  values(new.id, public.current_eastern_week_start(), new.weekly_quota, now())
+  on conflict (group_id, week_start)
+  do update set quota = excluded.quota, updated_at = now();
+  return new;
+end;
+$$;
+
+create trigger capture_group_weekly_quota_on_change
+after insert or update of weekly_quota on public.groups
+for each row execute procedure public.capture_group_weekly_quota();
+
 alter table public.profiles enable row level security;
 alter table public.groups enable row level security;
 alter table public.group_members enable row level security;
+alter table public.group_weekly_quotas enable row level security;
 alter table public.workouts enable row level security;
 alter table public.reactions enable row level security;
 alter table public.weight_entries enable row level security;
@@ -136,6 +167,7 @@ create policy "users create owned groups" on public.groups for insert to authent
 create policy "owners update groups" on public.groups for update to authenticated using (owner_id = auth.uid()) with check (owner_id = auth.uid());
 create policy "owners delete groups" on public.groups for delete to authenticated using (owner_id = auth.uid());
 create policy "memberships visible to members" on public.group_members for select to authenticated using (public.is_group_member(group_id, auth.uid()));
+create policy "members read group quota history" on public.group_weekly_quotas for select to authenticated using (public.is_group_member(group_id, auth.uid()));
 create policy "users can join" on public.group_members for insert to authenticated with check (user_id = auth.uid());
 create policy "owners can remove members" on public.group_members for delete to authenticated using (user_id = auth.uid() or exists (select 1 from public.groups g where g.id = group_id and g.owner_id = auth.uid()));
 create policy "users create own workouts" on public.workouts for insert to authenticated with check (user_id = auth.uid());

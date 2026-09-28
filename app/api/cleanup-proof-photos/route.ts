@@ -28,6 +28,19 @@ export async function GET(request: Request) {
     auth: { persistSession: false, autoRefreshToken: false },
   });
   const cutoff = easternMondayDateKey();
+  const { data: groupRows, error: groupError } = await supabase
+    .from("groups")
+    .select("id,weekly_quota");
+  if (groupError) return Response.json({ error: groupError.message }, { status: 500 });
+
+  const quotaSnapshots = (groupRows ?? []).map(group => ({ group_id: group.id, week_start: cutoff, quota: group.weekly_quota, updated_at: new Date().toISOString() }));
+  if (quotaSnapshots.length) {
+    const { error: snapshotError } = await supabase
+      .from("group_weekly_quotas")
+      .upsert(quotaSnapshots, { onConflict: "group_id,week_start" });
+    if (snapshotError) return Response.json({ error: snapshotError.message }, { status: 500 });
+  }
+
   const { data: expired, error: queryError } = await supabase
     .from("workouts")
     .select("id,proof_path")
@@ -36,7 +49,7 @@ export async function GET(request: Request) {
     .limit(500);
 
   if (queryError) return Response.json({ error: queryError.message }, { status: 500 });
-  if (!expired?.length) return Response.json({ deleted: 0, cutoff });
+  if (!expired?.length) return Response.json({ deleted: 0, quotaSnapshots: quotaSnapshots.length, cutoff });
 
   const paths = expired.map(workout => workout.proof_path).filter(Boolean);
   const { error: storageError } = await supabase.storage.from("proof-photos").remove(paths);
@@ -49,5 +62,5 @@ export async function GET(request: Request) {
     .in("id", ids);
   if (updateError) return Response.json({ error: updateError.message }, { status: 500 });
 
-  return Response.json({ deleted: paths.length, cutoff });
+  return Response.json({ deleted: paths.length, quotaSnapshots: quotaSnapshots.length, cutoff });
 }
